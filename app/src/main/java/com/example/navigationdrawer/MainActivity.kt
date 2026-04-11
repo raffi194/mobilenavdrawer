@@ -1,4 +1,4 @@
-package com.example.navigationdrawer // SESUAIKAN DENGAN PACKAGE ANDA
+package com.example.navigationdrawer
 
 import android.os.Bundle
 import androidx.activity.ComponentActivity
@@ -6,6 +6,8 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material3.*
@@ -14,27 +16,50 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.navigation.NavDestination.Companion.hasRoute
 import androidx.navigation.NavHostController
 import androidx.navigation.compose.*
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.launch
 import com.example.navigationdrawer.ui.theme.NavigationDrawerTheme
+import io.ktor.client.*
+import io.ktor.client.call.*
+import io.ktor.client.engine.cio.*
+import io.ktor.client.plugins.contentnegotiation.*
+import io.ktor.client.request.*
+import io.ktor.serialization.kotlinx.json.*
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 class MainActivity : ComponentActivity() {
+    private val client = HttpClient(CIO) {
+        install(ContentNegotiation) {
+            json()
+        }
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         setContent {
             NavigationDrawerTheme {
-                MainApp()
+                MainApp(this)
             }
         }
+    }
+
+    suspend fun searchImages(limit: Int): String = withContext(Dispatchers.IO) {
+        client.get("https://api.thecatapi.com/v1/images/search") {
+            url {
+                parameter("limit", limit)
+            }
+        }.body()
     }
 }
 
 @Composable
-fun MainApp() {
+fun MainApp(activity: MainActivity) {
     val navController = rememberNavController()
     val navBackStackEntry by navController.currentBackStackEntryAsState()
     val currentDestination = navBackStackEntry?.destination
@@ -97,13 +122,14 @@ fun MainApp() {
             }
         }
     ) {
-        NavigationDrawerHost(coroutineScope, drawerState, navController)
+        NavigationDrawerHost(activity, coroutineScope, drawerState, navController)
     }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun NavigationDrawerHost(
+    activity: MainActivity,
     coroutineScope: CoroutineScope,
     drawerState: DrawerState,
     navController: NavHostController
@@ -113,7 +139,6 @@ fun NavigationDrawerHost(
             CenterAlignedTopAppBar(
                 title = { Text("Navigation Drawer") },
                 modifier = Modifier.statusBarsPadding(),
-                // PENYESUAIAN WARNA SESUAI INSTRUKSI: surfaceContainer
                 colors = TopAppBarDefaults.centerAlignedTopAppBarColors(
                     containerColor = MaterialTheme.colorScheme.surfaceContainer
                 ),
@@ -132,11 +157,40 @@ fun NavigationDrawerHost(
             modifier = Modifier.padding(innerPadding),
             startDestination = Destination.Home
         ) {
-            composable<Destination.Home> { ContentScreen(Destination.Home.label) }
+            composable<Destination.Home> { 
+                var serverResponse by remember { mutableStateOf("Loading...") }
+                
+                LaunchedEffect(Unit) {
+                    serverResponse = try {
+                        activity.searchImages(1)
+                    } catch (e: Exception) {
+                        "Error: ${e.message}"
+                    }
+                }
+                
+                RawJsonScreen(serverResponse)
+            }
             composable<Destination.Shopping> { ContentScreen(Destination.Shopping.label) }
             composable<Destination.Favorites> { ContentScreen(Destination.Favorites.label) }
             composable<Destination.Calendar> { ContentScreen(Destination.Calendar.label) }
             composable<Destination.Bin> { ContentScreen(Destination.Bin.label) }
         }
+    }
+}
+
+@Composable
+fun RawJsonScreen(contents: String) {
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .padding(16.dp)
+            .verticalScroll(rememberScrollState()),
+        contentAlignment = Alignment.TopStart
+    ) {
+        Text(
+            text = contents,
+            fontSize = 14.sp,
+            modifier = Modifier.fillMaxWidth()
+        )
     }
 }
