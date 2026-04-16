@@ -20,6 +20,7 @@ import androidx.compose.ui.unit.sp
 import androidx.navigation.NavDestination.Companion.hasRoute
 import androidx.navigation.NavHostController
 import androidx.navigation.compose.*
+import com.example.navigationdrawer.model.*
 import com.example.navigationdrawer.ui.theme.NavigationDrawerTheme
 import io.ktor.client.*
 import io.ktor.client.call.*
@@ -30,12 +31,15 @@ import io.ktor.serialization.kotlinx.json.*
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.serialization.json.Json
 import kotlinx.coroutines.withContext
 
 class MainActivity : ComponentActivity() {
     private val client = HttpClient(CIO) {
         install(ContentNegotiation) {
-            json()
+            json(Json {
+                ignoreUnknownKeys = true
+            })
         }
     }
 
@@ -49,7 +53,7 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    suspend fun searchImages(limit: Int): String = withContext(Dispatchers.IO) {
+    suspend fun searchImages(limit: Int): List<ImageResultData> = withContext(Dispatchers.IO) {
         client.get("https://api.thecatapi.com/v1/images/search") {
             url {
                 parameter("limit", limit)
@@ -158,17 +162,40 @@ fun NavigationDrawerHost(
             startDestination = Destination.Home
         ) {
             composable<Destination.Home> { 
-                var serverResponse by remember { mutableStateOf("Loading...") }
+                var imageUrl by remember { mutableStateOf("") }
+                var status by remember { mutableStateOf("Loading...") }
                 
                 LaunchedEffect(Unit) {
-                    serverResponse = try {
-                        activity.searchImages(1)
+                    try {
+                        val results = activity.searchImages(1)
+                        if (results.isNotEmpty()) {
+                            imageUrl = results[0].imageUrl
+                            status = ""
+                        } else {
+                            status = "No results found"
+                        }
                     } catch (e: Exception) {
-                        "Error: ${e.message}"
+                        status = "Error: ${e.message}"
                     }
                 }
                 
-                RawJsonScreen(serverResponse)
+                if (imageUrl.isNotEmpty()) {
+                    LoadedImage(
+                        imageUrl = imageUrl,
+                        modifier = Modifier.fillMaxSize()
+                    )
+                } else {
+                    Box(
+                        modifier = Modifier.fillMaxSize(),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            CircularProgressIndicator()
+                            Spacer(modifier = Modifier.height(8.dp))
+                            Text(status)
+                        }
+                    }
+                }
             }
             composable<Destination.Shopping> { ContentScreen(Destination.Shopping.label) }
             composable<Destination.Favorites> { ContentScreen(Destination.Favorites.label) }
